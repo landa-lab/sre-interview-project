@@ -1,0 +1,60 @@
+---
+- name: 堡垒机安全加固与运维工具链初始化
+  hosts: bastion
+  become: yes # 以 root 权限执行命令
+  gather_facts: yes
+
+  tasks:
+    # ==================== 1. 安全加固篇 ====================
+    - name: 更新所有系统软件包
+      dnf:
+        name: "*"
+        state: latest
+        update_cache: yes
+
+    - name: 安装 fail2ban 防御 SSH 暴力破解
+      dnf:
+        name: fail2ban
+        state: present
+
+    - name: 启动并启用 fail2ban 服务
+      service:
+        name: fail2ban
+        state: started
+        enabled: yes
+
+    - name: 安全配置 SSHD - 禁止密码登录（强制密钥登录）
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^PasswordAuthentication'
+        line: 'PasswordAuthentication no'
+      notify: 重启 SSH 服务
+
+    # ==================== 2. 工具链初始化篇 ====================
+    - name: 下载并安装 kubectl (K8s 控制工具)
+      get_url:
+        url: "https://dl.k8s.io/release/v1.28.0/bin/linux/amd64/kubectl"
+        dest: /usr/local/bin/kubectl
+        mode: '0755'
+
+    - name: 添加 Helm 官方仓库并安装 Helm (包管理工具)
+      shell: |
+        curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+      args:
+        creates: /usr/local/bin/helm
+
+    - name: 验证运维工具安装状态
+      shell: |
+        kubectl version --client && helm version
+      register: tools_version
+      changed_when: false
+
+    - name: 打印已安装工具版本信息
+      debug:
+        msg: "{{ tools_version.stdout_lines }}"
+
+  handlers:
+    - name: 重启 SSH 服务
+      service:
+        name: sshd
+        state: restarted
